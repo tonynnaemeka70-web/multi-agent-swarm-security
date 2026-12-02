@@ -1,14 +1,15 @@
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
+from uuid import uuid4, UUID
+
 from security.jwt_auth import verify_token
-import hmac
-from pathlib import Path
+from security.mtls import create_server_context, get_peer_certificate_subject
+from security.audit_logger import write_audit_event
+
 
 app = Flask(__name__)
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-GATEWAY_SECRET_FILE = PROJECT_ROOT / "security" / ".agent_gateway_secret"
-GATEWAY_SECRET = GATEWAY_SECRET_FILE.read_text().strip()
 
 AGENT_NAME = "Data Retrieval Agent"
+
 
 SECURITY_RECORDS = [
     {
@@ -29,27 +30,51 @@ SECURITY_RECORDS = [
 ]
 
 
+@app.before_request
+def assign_correlation_id():
+    supplied_id = request.headers.get("X-Correlation-ID", "")
+
+    try:
+        g.correlation_id = str(UUID(supplied_id))
+    except (ValueError, AttributeError):
+        g.correlation_id = str(uuid4())
+    g.mtls_subject = get_peer_certificate_subject(request.environ)
+
+
+def audit_event(event_type, decision, reason, jwt_jti=None):
+    write_audit_event(
+        event_type=event_type,
+        correlation_id=getattr(g, "correlation_id", None),
+        agent_id="agent_c",
+        jwt_jti=jwt_jti,
+        action="read_records",
+        decision=decision,
+        reason=reason,
+        mtls_subject=getattr(g, "mtls_subject", None)
+    )
+
+
 @app.route("/", methods=["GET"])
 def home():
     return jsonify({
         "agent": AGENT_NAME,
-        "status": "running"
+        "status": "running",
+        "transport": "HTTPS with mutual TLS"
     })
 
 
 @app.route("/records", methods=["GET"])
 def get_records():
- # Require authentication from the trusted gateway.
-    supplied_gateway_secret = request.headers.get("X-Agent-Gateway-Auth", "")
-
-    if not hmac.compare_digest(supplied_gateway_secret, GATEWAY_SECRET):
-        return jsonify({
-            "error": "Request must come through the trusted gateway"
-        }), 403
 
     auth_header = request.headers.get("Authorization", "")
 
     if not auth_header.startswith("Bearer "):
+        audit_event(
+            "agent_authentication_failure",
+            "blocked",
+            "Missing or invalid authorization token"
+        )
+
         return jsonify({
             "error": "Missing or invalid authorization token"
         }), 403
@@ -63,9 +88,22 @@ def get_records():
     )
 
     if not valid:
+        audit_event(
+            "agent_token_verification_failure",
+            "blocked",
+            str(result)
+        )
+
         return jsonify({
             "error": result
         }), 403
+
+    audit_event(
+        "agent_records_retrieved",
+        "allowed",
+        "JWT verified and security records retrieved",
+        jwt_jti=result.get("jti")
+    )
 
     return jsonify({
         "agent": AGENT_NAME,
@@ -76,8 +114,11 @@ def get_records():
 
 
 if __name__ == "__main__":
+    tls_context = create_server_context("agent_c")
+
     app.run(
         host="127.0.0.1",
         port=5003,
-        debug=False
+        debug=False,
+        ssl_context=tls_context
     )

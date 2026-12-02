@@ -29,3 +29,30 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# RSA private keys
+security/keys/jwt_private.pem
+security/keys/*.key
+
+# Local security databases and audit logs
+*.sqlite3
+logs/swarm_audit.jsonl
+
+# Zero-Trust Mesh - Certificate Authority private keys
+security/certs/ca/*.key
+
+# Zero-Trust Mesh - Service private keys
+security/certs/services/*.key
+
+# Zero-Trust Mesh - Certificate signing requests
+security/certs/**/*.csr
+
+# Runtime security audit logs
+logs/*.jsonl
+
+# Local certificate authority state
+security/certs/ca/*.srl
+
+# Local code backups
+*.backup
+*_backup.py
