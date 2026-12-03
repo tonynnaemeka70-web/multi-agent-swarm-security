@@ -254,7 +254,10 @@ def forward_request(agent_id):
         action=action,
         decision="allowed",
         reason="Signed JWT created for authorized agent",
-        jwt_jti=token_jti
+        jwt_jti=token_jti,
+        content_tainted=inspection["tainted"],
+        content_path=inspection.get("path"),
+        indicator=inspection.get("indicator")
     )
 
     # mTLS client authentication.

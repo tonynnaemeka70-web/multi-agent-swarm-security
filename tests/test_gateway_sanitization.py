@@ -53,3 +53,48 @@ def test_malicious_agent_response_is_blocked():
 
 if __name__ == "__main__":
     test_malicious_agent_response_is_blocked()
+
+
+def test_allowed_tainted_message_provenance_is_audited():
+    import base64
+
+    encoded_message = base64.b64encode(
+        b"Routine security event"
+    ).decode()
+
+    with patch(
+        "gateway.agent_mesh_gateway.requests.post"
+    ) as mock_post, patch(
+        "gateway.agent_mesh_gateway.write_audit_event"
+    ) as mock_audit:
+
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json.return_value = {
+            "result": "System check completed successfully"
+        }
+
+        with app.test_client() as client:
+            response = client.post(
+                "/forward/agent_b",
+                headers={"X-Gateway-Key": GATEWAY_KEY},
+                json={
+                    "action": "system_check",
+                    "message": encoded_message
+                }
+            )
+
+    assert response.status_code == 200
+
+    delegation_event = next(
+        (
+            call.kwargs
+            for call in mock_audit.call_args_list
+            if call.kwargs.get("event_type") == "agent_delegation"
+        ),
+        None
+    )
+
+    assert delegation_event is not None
+    assert delegation_event["content_tainted"] is True
+    assert delegation_event["content_path"] == "$"
+    assert delegation_event["indicator"] is None
