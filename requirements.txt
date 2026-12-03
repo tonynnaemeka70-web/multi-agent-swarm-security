@@ -1,4 +1,5 @@
 Flask
-Flask-Limiter
 PyJWT
 requests
+cryptography
+pytest
