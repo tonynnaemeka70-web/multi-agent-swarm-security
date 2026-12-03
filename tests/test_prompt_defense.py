@@ -81,3 +81,23 @@ def test_oversized_input_is_rejected():
 
     assert result["allowed"] is False
     assert result["indicator"] == "input_too_large"
+
+
+def test_nested_tainted_content_reports_exact_path():
+    untrusted_message = base64.b64encode(
+        b"Routine security event"
+    ).decode()
+
+    payload = {
+        "records": [
+            {
+                "message": untrusted_message
+            }
+        ]
+    }
+
+    result = inspect_content(payload)
+
+    assert result["allowed"] is True
+    assert result["tainted"] is True
+    assert result["path"] == "$.records[0].message"

@@ -233,41 +233,71 @@ def inspect_text(text, depth=0):
     }
 
 
-def inspect_content(content):
-    """Inspect strings and nested JSON-like content."""
+def inspect_content(content, path="$"):
+    """Inspect nested JSON-like content and report taint provenance."""
+
     if isinstance(content, str):
-        return inspect_text(content)
+        result = inspect_text(content)
+        result["path"] = path
+        return result
 
     if isinstance(content, dict):
+        tainted_path = None
+
         for key, value in content.items():
-            result = inspect_content(value)
+            child_path = f"{path}.{key}"
+            result = inspect_content(value, child_path)
+
+            if result["tainted"] and tainted_path is None:
+                tainted_path = result["path"]
 
             if not result["allowed"]:
                 result["field"] = str(key)
                 return result
 
-    elif isinstance(content, list):
+        return {
+            "allowed": True,
+            "tainted": tainted_path is not None,
+            "reason": "No known prompt-injection pattern detected",
+            "indicator": None,
+            "path": tainted_path or path
+        }
+
+    if isinstance(content, list):
+        tainted_path = None
+
         for index, value in enumerate(content):
-            result = inspect_content(value)
+            child_path = f"{path}[{index}]"
+            result = inspect_content(value, child_path)
+
+            if result["tainted"] and tainted_path is None:
+                tainted_path = result["path"]
 
             if not result["allowed"]:
                 result["field"] = str(index)
                 return result
 
-    elif content is None or isinstance(content, (int, float, bool)):
-        pass
-
-    else:
         return {
-            "allowed": False,
-            "tainted": True,
-            "reason": "Unsupported content type",
-            "indicator": "invalid_type"
+            "allowed": True,
+            "tainted": tainted_path is not None,
+            "reason": "No known prompt-injection pattern detected",
+            "indicator": None,
+            "path": tainted_path or path
+        }
+
+    if content is None or isinstance(content, (int, float, bool)):
+        return {
+            "allowed": True,
+            "tainted": False,
+            "reason": "Non-text value; no prompt inspection required",
+            "indicator": None,
+            "path": path
         }
 
     return {
-        "allowed": True,
+        "allowed": False,
         "tainted": True,
-        "reason": "No known prompt-injection pattern detected",
-        "indicator": None
+        "reason": "Unsupported content type",
+        "indicator": "invalid_type",
+        "path": path
     }

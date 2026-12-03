@@ -62,7 +62,10 @@ def audit_event(
     action=None,
     decision=None,
     reason=None,
-    jwt_jti=None
+    jwt_jti=None,
+    content_tainted=None,
+    content_path=None,
+    indicator=None
 ):
     write_audit_event(
         event_type=event_type,
@@ -72,12 +75,16 @@ def audit_event(
         action=action,
         decision=decision,
         reason=reason,
-        mtls_subject=getattr(g, "mtls_subject", None)
+        mtls_subject=getattr(g, "mtls_subject", None),
+        content_tainted=content_tainted,
+        content_path=content_path,
+        indicator=indicator
     )
+
+
 def sanitize_input(content):
-    """Use the advanced prompt-defense inspection engine."""
-    result = inspect_content(content)
-    return result["allowed"]
+    """Return the complete prompt-defense inspection result."""
+    return inspect_content(content)
 
 @app.route("/", methods=["GET"])
 def home():
@@ -215,13 +222,18 @@ def forward_request(agent_id):
             "error": "Action not permitted for this agent"
         }), 403
 
-    if not sanitize_input(message):
+    inspection = sanitize_input(message)
+
+    if not inspection["allowed"]:
         audit_event(
             event_type="prompt_injection_attempt",
             agent_id=agent_id,
             action=action,
             decision="blocked",
-            reason="Suspicious inter-agent instruction detected"
+            reason=inspection["reason"],
+            content_tainted=inspection["tainted"],
+            content_path=inspection.get("path"),
+            indicator=inspection.get("indicator")
         )
         return jsonify({
             "error": "Suspicious inter-agent instruction blocked"
@@ -282,7 +294,9 @@ def forward_request(agent_id):
             agent_result = {"error": "Invalid agent response"}
 
         # Inspect the complete structured agent response.
-        if not sanitize_input(agent_result):
+        inspection = sanitize_input(agent_result)
+
+        if not inspection["allowed"]:
             quarantine_agent(
                 agent_id,
                 "Suspicious content detected in agent response"
@@ -293,8 +307,11 @@ def forward_request(agent_id):
                 agent_id=agent_id,
                 action=action,
                 decision="quarantined",
-                reason="Suspicious content detected in agent response",
-                jwt_jti=token_jti
+                reason=inspection["reason"],
+                jwt_jti=token_jti,
+                content_tainted=inspection["tainted"],
+                content_path=inspection.get("path"),
+                indicator=inspection.get("indicator")
             )
 
             audit_event(
@@ -302,8 +319,11 @@ def forward_request(agent_id):
                 agent_id=agent_id,
                 action=action,
                 decision="blocked",
-                reason="Suspicious content detected in agent response",
-                jwt_jti=token_jti
+                reason=inspection["reason"],
+                jwt_jti=token_jti,
+                content_tainted=inspection["tainted"],
+                content_path=inspection.get("path"),
+                indicator=inspection.get("indicator")
             )
             return jsonify({
                 "error": "Suspicious content detected in agent response",

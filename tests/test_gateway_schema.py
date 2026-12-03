@@ -1,3 +1,5 @@
+import pytest
+from security import rate_limiter
 from pathlib import Path
 
 from gateway.agent_mesh_gateway import app
@@ -10,6 +12,11 @@ HEADERS = {
     "X-Gateway-Key": GATEWAY_KEY
 }
 
+@pytest.fixture(autouse=True)
+def isolate_rate_limit_database(tmp_path, monkeypatch):
+    database = tmp_path / "test_rate_limits.sqlite3"
+    monkeypatch.setattr(rate_limiter, "DATABASE_FILE", database)
+    rate_limiter.initialize_database()
 
 def test_missing_json_body_is_rejected():
     with app.test_client() as client:

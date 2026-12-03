@@ -1,3 +1,5 @@
+import pytest
+from security import rate_limiter
 from unittest.mock import patch
 from pathlib import Path
 
@@ -8,6 +10,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 GATEWAY_KEY_FILE = PROJECT_ROOT / "security" / ".gateway_client_secret"
 GATEWAY_KEY = GATEWAY_KEY_FILE.read_text().strip()
 
+@pytest.fixture(autouse=True)
+def isolate_rate_limit_database(tmp_path, monkeypatch):
+    database = tmp_path / "test_rate_limits.sqlite3"
+    monkeypatch.setattr(rate_limiter, "DATABASE_FILE", database)
+    rate_limiter.initialize_database()
 
 def test_malicious_agent_response_is_blocked():
     app.config["TESTING"] = True

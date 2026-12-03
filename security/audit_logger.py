@@ -18,7 +18,10 @@ def write_audit_event(
     action=None,
     decision=None,
     reason=None,
-    mtls_subject=None
+    mtls_subject=None,
+    content_tainted=None,
+    content_path=None,
+    indicator=None
 ):
     """Write one structured security event to the JSONL audit log."""
 
@@ -31,7 +34,10 @@ def write_audit_event(
         "action": action,
         "decision": decision,
         "reason": reason,
-        "mtls_subject": mtls_subject
+        "mtls_subject": mtls_subject,
+        "content_tainted": content_tainted,
+        "content_path": content_path,
+        "indicator": indicator
     }
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
